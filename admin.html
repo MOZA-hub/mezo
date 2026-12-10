@@ -119,9 +119,26 @@
 
   <section class="panel">
     <h2>المنتجات (<span id="count">0</span>)</h2>
+    <p class="note" id="updated" style="margin:-4px 0 8px"></p>
     <div class="alist" id="alist"></div>
-    <button class="mini" id="clearDemo" style="margin-top:10px" hidden>امسحي المنتجات التجريبية</button>
+    <div id="clearDemoWrap" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap" hidden>
+      <button class="mini" id="clearDemo">امسحي المنتجات التجريبية</button>
+      <button class="mini del" id="clearDemoYes" hidden>متأكدة؟ امسح</button>
+      <button class="mini" id="clearDemoNo" hidden>إلغاء</button>
+    </div>
     <div class="status" id="listStatus"></div>
+  </section>
+
+  <section class="panel" id="teamPanel" hidden>
+    <h2>3) أدمن تاني</h2>
+    <p class="note" style="margin-top:0">اكتبي اسم المستخدم بتاع الشخص على جيت هاب، وهو هيوصله إشعار يفعّل الدعوة.</p>
+    <div class="field">
+      <label for="collabUser">اسم المستخدم على جيت هاب</label>
+      <input id="collabUser" type="text" autocapitalize="none" autocorrect="off" placeholder="username">
+    </div>
+    <button class="btn btn-block" id="collabBtn" type="button">ابعتيله دعوة أدمن</button>
+    <div class="status" id="collabStatus"></div>
+    <div class="alist" id="teamList" style="margin-top:10px"></div>
   </section>
 
   <footer class="foot"><span>متجر MEZO · الأدمن</span><span><a href="index.html">المتجر</a></span></footer>

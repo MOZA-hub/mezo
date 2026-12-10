@@ -11,9 +11,35 @@ const CATNAME = { women: 'حريمي', youth: 'شبابي', men: 'رجالي', k
 
 let catalog = { updated: null, products: [] };
 let photoB64 = null;
+let canWrite = false;
+let busy = false;
+let pending = null;      // { kind:'one', id } | { kind:'demo' }
 
 const token = () => localStorage.getItem(TOKEN_KEY) || '';
-const setStatus = (el, kind, text) => { const n = $(el); n.className = 'status ' + kind; n.textContent = text; };
+
+/* رسالة حالة: ok تفضل، err تفضل، wait تفضل لحد ما تتغير */
+function setStatus(el, kind, text) {
+  const n = $(el);
+  if (!n) return;
+  n.className = 'status ' + kind;
+  n.textContent = text;
+}
+function clearStatus(el) {
+  const n = $(el);
+  if (!n) return;
+  n.className = 'status';
+  n.textContent = '';
+}
+function friendly(e) {
+  const m = String((e && e.message) || e);
+  if (/Requires authentication|Bad credentials/i.test(m)) return 'التوكن مش مقبول. امسحيه واربطي توكن جديد فيه صلاحية repo.';
+  if (/not have permission|Forbidden|403/i.test(m)) return 'التوكن مش فيه صلاحية تعديل المخزن. لازم يكون فيه صلاحية repo (أو Contents: Read and write).';
+  if (/sha|does not match|409|422/i.test(m)) return 'حد تاني عدّل المنتجات في نفس اللحظة. اسحبي الصفحة وحاولي تاني.';
+  if (/Not Found|404/i.test(m)) return 'مش لاقي المخزن أو الملف. اتأكدي إن التوكن بتاع الحساب الصح.';
+  if (/rate limit/i.test(m)) return 'جيت هاب بيقول استنى شوية (محاولات كتير). استني دقيقة وجربي.';
+  if (/Failed to fetch|NetworkError|network/i.test(m)) return 'مفيش نت أو الاتصال بجيت هاب اتقطع. جربي تاني والنت شغال.';
+  return 'مش عارف أكمل: ' + m;
+}
 
 /* ---------- جيت هاب ---------- */
 async function api(path, opts = {}) {
@@ -51,16 +77,12 @@ async function putFile(path, contentBase64, message) {
 async function loadCatalog() {
   try {
     const r = await fetch('catalog.json?t=' + Date.now(), { cache: 'no-store' });
-    if (r.ok) { catalog = await r.json(); }
-    else throw new Error('no remote');
+    if (!r.ok) throw new Error('remote ' + r.status);
+    catalog = await r.json();
   } catch (e) {
     try {
       const local = JSON.parse(localStorage.getItem(CAT_KEY));
-      if (local) catalog = local;
-      else {
-        const r2 = await fetch('catalog.json', { cache: 'no-store' });
-        catalog = await r2.json();
-      }
+      catalog = local || { updated: null, products: [] };
     } catch (e2) { catalog = { updated: null, products: [] }; }
   }
   if (!Array.isArray(catalog.products)) catalog.products = [];
@@ -71,14 +93,34 @@ async function loadCatalog() {
 function renderList() {
   const list = catalog.products || [];
   $('count').textContent = list.length;
-  $('alist').innerHTML = list.length ? list.map(p => `
-    <div class="arow" data-id="${esc(p.id)}">
+  $('updated').textContent = catalog.updated
+    ? 'آخر تحديث ' + new Date(catalog.updated).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })
+    : '';
+  $('alist').innerHTML = list.length ? list.map(rowHTML).join('')
+    : `<div class="empty">لسه مفيش منتجات. ابدئي بمنتج جديد من الفورم اللي فوق.</div>`;
+
+  const demoCount = list.filter(p => p.demo).length;
+  $('clearDemoWrap').hidden = demoCount === 0;
+  $('clearDemo').textContent = 'امسحي ' + demoCount + ' منتج تجريبي';
+  const demoConfirm = pending && pending.kind === 'demo';
+  $('clearDemo').hidden = demoConfirm;
+  $('clearDemoYes').hidden = !demoConfirm;
+  $('clearDemoNo').hidden = !demoConfirm;
+  if (demoConfirm) $('clearDemoYes').textContent = 'متأكدة؟ امسحي ' + demoCount;
+}
+
+function rowHTML(p) {
+  const confirming = pending && pending.kind === 'one' && pending.id === p.id;
+  const buttons = confirming
+    ? `<button class="mini del" data-act="del-yes">امسح</button>
+       <button class="mini" data-act="del-no">إلغاء</button>`
+    : `<button class="mini" data-act="edit">تعديل</button>
+       <button class="mini del" data-act="del">حذف</button>`;
+  return `<div class="arow" data-id="${esc(p.id)}">
       <img src="${esc(p.img || 'icons/placeholder.svg')}" alt="">
-      <div class="t"><b>${esc(p.name)}</b><small>${esc(CATNAME[p.cat] || '')} · ${money(p.price)}${p.available === false ? ' · مش متاح' : ''}</small></div>
-      <button class="mini" data-act="edit">تعديل</button>
-      <button class="mini del" data-act="del">حذف</button>
-    </div>`).join('') : `<div class="empty">لسه مفيش منتجات. ابدئي بمنتج جديد من الفورم اللي فوق.</div>`;
-  $('clearDemo').hidden = !list.some(p => p.demo);
+      <div class="t"><b>${esc(p.name)}</b><small>${esc(CATNAME[p.cat] || '')} · ${money(p.price)}${p.available === false ? ' · مش متاح' : ''}${p.demo ? ' · تجريبي' : ''}</small></div>
+      ${buttons}
+    </div>`;
 }
 
 /* ---------- الصور ---------- */
@@ -121,11 +163,15 @@ async function checkConnection(silent) {
   if (!token()) { showConnected(false); return false; }
   try {
     const repo = await api(`/repos/${GH.owner}/${GH.repo}`);
-    showConnected(true, repo.full_name + ' · ' + (repo.private ? 'خاص' : 'عام'));
+    canWrite = !!(repo.permissions && repo.permissions.push);
+    showConnected(true, repo.full_name + ' · ' + (repo.private ? 'خاص' : 'عام') + (canWrite ? '' : ' · التوكن للقراءة بس'));
+    if (!canWrite) setStatus('connectStatus', 'err', 'التوكن شغال للقراءة بس. اعملي توكن فيه صلاحية repo عشان تقدري تنشري.');
+    loadTeam();
     return true;
   } catch (e) {
+    canWrite = false;
     showConnected(false);
-    if (!silent) setStatus('connectStatus', 'err', 'التوكن مش شغال أو المخزن لسه مش موجود (' + e.message + ')');
+    if (!silent) setStatus('connectStatus', 'err', friendly(e));
     return false;
   }
 }
@@ -133,17 +179,42 @@ async function checkConnection(silent) {
 function showConnected(ok, line) {
   $('accountPanel').hidden = !ok;
   $('connectPanel').hidden = !!ok;
+  $('teamPanel').hidden = !ok;
   if (ok && line) $('accountLine').textContent = line;
-  $('saveBtn').disabled = !ok;
+  $('saveBtn').disabled = !ok || !canWrite;
 }
 
-/* ---------- الحفظ ---------- */
+/* ---------- نشر تغيير على الكتالوج ---------- */
+async function publishChange(mutate, message, statusEl, okText) {
+  if (!token()) { setStatus(statusEl, 'err', 'اربطي التوكن الأول من فوق.'); return; }
+  if (!canWrite) { setStatus(statusEl, 'err', 'التوكن مش فيه صلاحية تعديل.'); return; }
+  if (busy) { setStatus(statusEl, 'err', 'استني شوية، فيه عملية شغالة.'); return; }
+  busy = true;
+  try {
+    setStatus(statusEl, 'wait', 'بنحفظ التغيير على جيت هاب…');
+    mutate();
+    catalog.updated = new Date().toISOString();
+    await putFile('catalog.json', b64utf8(JSON.stringify(catalog, null, 1)), message);
+    localStorage.setItem(CAT_KEY, JSON.stringify(catalog));
+    pending = null;
+    renderList();
+    setStatus(statusEl, 'ok', okText + ' — المتجر هيتحدث خلال دقيقة.');
+  } catch (e) {
+    setStatus(statusEl, 'err', friendly(e));
+    await loadCatalog();   // نرجّع آخر حالة حقيقية من السيرفر
+  } finally {
+    busy = false;
+  }
+}
+
+/* ---------- الحفظ من الفورم ---------- */
 async function saveProduct(ev) {
   ev.preventDefault();
   const name = $('name').value.trim();
   const price = Number($('price').value);
   if (!name || !(price >= 0)) { setStatus('status', 'err', 'اكتبي اسم المنتج والسعر.'); return; }
   if (!token()) { setStatus('status', 'err', 'اربطي الأدمن الأول من فوق.'); return; }
+  if (busy) return;
 
   const id = $('pid').value || ('p' + Date.now().toString(36));
   const prod = {
@@ -155,12 +226,16 @@ async function saveProduct(ev) {
     sizes: $('sizes').value.split(/[,،]/).map(s => s.trim()).filter(Boolean),
     desc: $('desc').value.trim(),
     available: $('available').checked,
-    isNew: true,
     createdAt: new Date().toISOString()
   };
   const existing = catalog.products.find(p => p.id === id);
-  if (existing && existing.img) prod.img = existing.img;
+  if (existing) {
+    prod.img = existing.img;
+    prod.createdAt = existing.createdAt || prod.createdAt;
+    if (existing.demo) prod.demo = true;
+  }
 
+  busy = true;
   $('saveBtn').disabled = true;
   try {
     if (photoB64) {
@@ -178,13 +253,15 @@ async function saveProduct(ev) {
 
     await putFile('catalog.json', b64utf8(JSON.stringify(catalog, null, 1)), 'منتج: ' + name);
     localStorage.setItem(CAT_KEY, JSON.stringify(catalog));
-    setStatus('status', 'ok', 'تم ✅ المنتج اتنشر. هيظهر في المتجر خلال دقيقة تقريبًا.');
+    setStatus('status', 'ok', 'تم ✅ المنتج اتنشر. هيظهر في المتجر خلال دقيقة.');
     resetForm();
     renderList();
   } catch (e) {
-    setStatus('status', 'err', 'مش عارف أنشر: ' + e.message);
+    setStatus('status', 'err', friendly(e));
+    await loadCatalog();
   } finally {
-    $('saveBtn').disabled = !token();
+    busy = false;
+    $('saveBtn').disabled = !token() || !canWrite;
   }
 }
 
@@ -197,19 +274,26 @@ function resetForm() {
   $('formTitle').textContent = '2) منتج جديد';
 }
 
-async function removeProduct(id) {
+/* ---------- الحذف ---------- */
+function doDelete(id) {
   const p = catalog.products.find(x => x.id === id);
   if (!p) return;
-  if (!confirm('تحذفي «' + p.name + '»؟')) return;
-  try {
-    catalog.products = catalog.products.filter(x => x.id !== id);
-    catalog.updated = new Date().toISOString();
-    setStatus('listStatus', 'wait', 'بنحذف…');
-    await putFile('catalog.json', b64utf8(JSON.stringify(catalog, null, 1)), 'حذف منتج: ' + p.name);
-    localStorage.setItem(CAT_KEY, JSON.stringify(catalog));
-    setStatus('listStatus', 'ok', 'اتحذف ✅');
-    renderList();
-  } catch (e) { setStatus('listStatus', 'err', 'مش عارف أحذف: ' + e.message); }
+  publishChange(
+    () => { catalog.products = catalog.products.filter(x => x.id !== id); },
+    'حذف منتج: ' + p.name,
+    'listStatus',
+    'اتحذف «' + p.name + '» ✅'
+  );
+}
+
+function doClearDemo() {
+  const n = catalog.products.filter(p => p.demo).length;
+  publishChange(
+    () => { catalog.products = catalog.products.filter(p => !p.demo); },
+    'مسح المنتجات التجريبية',
+    'listStatus',
+    'اتشالوا ' + n + ' منتج تجريبي ✅'
+  );
 }
 
 function editProduct(id) {
@@ -226,7 +310,51 @@ function editProduct(id) {
   $('photoPrev').src = p.img || 'icons/placeholder.svg';
   photoB64 = null;
   $('formTitle').textContent = 'تعديل: ' + p.name;
+  pending = null;
+  renderList();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+/* ---------- الأدمن التاني ---------- */
+async function loadTeam() {
+  try {
+    const raw = await api(`/repos/${GH.owner}/${GH.repo}/collaborators`);
+    const collabs = Array.isArray(raw) ? raw : [];
+    let invites = [];
+    try {
+      const inv = await api(`/repos/${GH.owner}/${GH.repo}/invitations`);
+      invites = Array.isArray(inv) ? inv : [];
+    } catch (e) { invites = []; }
+    const pendingNames = invites.map(i => i.invitee && i.invitee.login).filter(Boolean);
+    const rows = collabs.map(c => {
+      const perm = c.permissions && c.permissions.admin ? 'أدمن كامل' : (c.permissions && c.permissions.push ? 'يقدر ينشر منتجات' : 'قراءة بس');
+      const isPending = pendingNames.includes(c.login);
+      return `<div class="arow" style="padding:8px 10px">
+        <div class="t"><b>${esc(c.login)}</b><small>${perm}${isPending ? ' · الدعوة لسه معلقة' : ''}</small></div>
+      </div>`;
+    });
+    $('teamList').innerHTML = rows.length ? rows.join('') : '<div class="empty">لسه مفيش حد تاني.</div>';
+  } catch (e) {
+    $('teamList').innerHTML = '<div class="empty">مش عارف أجيب القائمة (' + esc(friendly(e)) + ')</div>';
+  }
+}
+
+async function addAdmin() {
+  const user = $('collabUser').value.trim().replace(/^@/, '');
+  if (!user) { setStatus('collabStatus', 'err', 'اكتبي اسم المستخدم على جيت هاب.'); return; }
+  if (!canWrite) { setStatus('collabStatus', 'err', 'التوكن مش فيه صلاحية تعديل.'); return; }
+  try {
+    setStatus('collabStatus', 'wait', 'بنبعت الدعوة…');
+    await api(`/repos/${GH.owner}/${GH.repo}/collaborators/${encodeURIComponent(user)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ permission: 'push' })
+    });
+    setStatus('collabStatus', 'ok', 'اتبعتت دعوة لـ ' + user + '. لازم يقبلها من الإيميل أو إشعارات جيت هاب، وبعد كده يفتح صفحة الأدمن ويحط توكن خاص بحسابه.');
+    $('collabUser').value = '';
+    loadTeam();
+  } catch (e) {
+    setStatus('collabStatus', 'err', friendly(e) + ' (اتأكدي إن اسم المستخدم مكتوب صح)');
+  }
 }
 
 /* ---------- ربط الأحداث ---------- */
@@ -239,12 +367,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     localStorage.setItem(TOKEN_KEY, t);
     setStatus('connectStatus', 'wait', 'بنتأكد من الاتصال…');
     const ok = await checkConnection();
-    if (ok) setStatus('connectStatus', 'ok', 'تمام، الأدمن متصل.');
+    if (ok) setStatus('connectStatus', 'ok', canWrite ? 'تمام، الأدمن متصل ويقدر ينشر.' : 'متصل، بس التوكن للقراءة بس.');
     $('token').value = '';
   });
 
   $('logoutBtn').addEventListener('click', () => {
     localStorage.removeItem(TOKEN_KEY);
+    canWrite = false;
     showConnected(false);
     setStatus('connectStatus', 'wait', 'اتشال المفتاح من الجهاز.');
   });
@@ -261,27 +390,25 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   $('productForm').addEventListener('submit', saveProduct);
-  $('resetBtn').addEventListener('click', resetForm);
+  $('resetBtn').addEventListener('click', () => { resetForm(); clearStatus('status'); });
 
   $('alist').addEventListener('click', e => {
     const btn = e.target.closest('button[data-act]');
     if (!btn) return;
-    const id = btn.closest('.arow').dataset.id;
-    if (btn.dataset.act === 'del') removeProduct(id);
-    else editProduct(id);
+    const row = btn.closest('.arow');
+    const id = row && row.dataset.id;
+    const act = btn.dataset.act;
+    if (act === 'del') { pending = { kind: 'one', id }; clearStatus('listStatus'); renderList(); }
+    else if (act === 'del-no') { pending = null; renderList(); }
+    else if (act === 'del-yes') { doDelete(id); }
+    else if (act === 'edit') { editProduct(id); }
   });
 
-  $('clearDemo').addEventListener('click', async () => {
-    if (!confirm('نمسح كل المنتجات التجريبية؟')) return;
-    try {
-      catalog.products = catalog.products.filter(p => !p.demo);
-      catalog.updated = new Date().toISOString();
-      await putFile('catalog.json', b64utf8(JSON.stringify(catalog, null, 1)), 'مسح المنتجات التجريبية');
-      localStorage.setItem(CAT_KEY, JSON.stringify(catalog));
-      setStatus('listStatus', 'ok', 'المنتجات التجريبية اتشالت ✅');
-      renderList();
-    } catch (e) { setStatus('listStatus', 'err', 'مش عارف: ' + e.message); }
-  });
+  $('clearDemo').addEventListener('click', () => { pending = { kind: 'demo' }; clearStatus('listStatus'); renderList(); });
+  $('clearDemoNo').addEventListener('click', () => { pending = null; renderList(); });
+  $('clearDemoYes').addEventListener('click', () => doClearDemo());
+
+  $('collabBtn').addEventListener('click', addAdmin);
 
   const ok = await checkConnection(true);
   showConnected(ok);
