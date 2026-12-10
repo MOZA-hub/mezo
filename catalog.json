@@ -1,4 +1,19 @@
 {
- "updated": "2026-12-10T16:12:22.515393Z",
- "products": []
+ "updated": "2026-12-10T16:23:24.954Z",
+ "products": [
+  {
+   "id": "pmxhrnjgq",
+   "name": "❌❌الجديد عندنا وبس❌❌  #كوليكشن بيجامات حريمي",
+   "price": 330,
+   "oldPrice": null,
+   "cat": "women",
+   "sizes": [
+    "ون سايز ل85ك"
+   ],
+   "desc": "خامه فايبر",
+   "available": true,
+   "createdAt": "2026-12-10T16:23:20.148Z",
+   "img": "img/pmxhrnjgq.jpg?v=1796919804952"
+  }
+ ]
 }
