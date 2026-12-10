@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>الأدمن · متجر MEZO</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#050a08">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MEZO">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.ico" sizes="any">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body data-page="admin">
+
+<header class="topbar">
+  <div class="wrap">
+    <div class="brand">
+      <span class="brand-mark">MEZO</span>
+      <span class="brand-text">
+        <span class="brand-name">مكان الأدمن</span>
+        <span class="brand-sub">تنزيل منتجات جديدة من الموبايل</span>
+      </span>
+    </div>
+    <a class="topbar-link" href="index.html">المتجر</a>
+  </div>
+</header>
+
+<main class="wrap admin">
+  <h1>منتجات المتجر</h1>
+  <p class="note">من هنا تنزّلي منتجات جديدة. اللي تحفظيه بيظهر لكل اللي بيدخل المتجر، وبيتحفظ كمان على الموبايل عشان يشتغل أوفلاين.</p>
+
+  <section class="panel" id="connectPanel">
+    <h2>1) اربطي الأدمن (مرة واحدة بس)</h2>
+    <ol class="steps-list">
+      <li>افتحي <a href="https://github.com/settings/tokens/new" target="_blank" rel="noopener">github.com/settings/tokens/new</a> من المتصفح على الموبايل.</li>
+      <li>اكتبي أي اسم للتوكن، واختاري مدة <code class="key">No expiration</code>، وعلّمي على <code class="key">repo</code>، وبعدين <b>Generate token</b>.</li>
+      <li>انسخي التوكن (بيبدأ بـ <code class="key">ghp_</code>) والصقيه هنا.</li>
+    </ol>
+    <div class="field" style="margin-top:12px">
+      <label for="token">التوكن</label>
+      <input id="token" type="password" inputmode="text" autocomplete="off" placeholder="ghp_...">
+    </div>
+    <button class="btn btn-block" id="connectBtn">اربطي</button>
+    <div class="status" id="connectStatus"></div>
+  </section>
+
+  <section class="panel" id="accountPanel" hidden>
+    <h2>الأدمن متصل</h2>
+    <p class="note" id="accountLine" style="margin:0 0 10px"></p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="mini" id="logoutBtn">حذف المفتاح من الجهاز</button>
+      <a class="mini" href="index.html">معاينة المتجر</a>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2 id="formTitle">2) منتج جديد</h2>
+    <form id="productForm" autocomplete="off">
+      <input type="hidden" id="pid">
+      <div class="field">
+        <label for="photo">صورة المنتج</label>
+        <div class="photo-pick">
+          <img id="photoPrev" src="icons/placeholder.svg" alt="">
+          <div>
+            <label for="photo">اختاري صورة من الموبايل</label>
+            <small>تتظبط لوحدها وتتضغط قبل الرفع</small>
+          </div>
+        </div>
+        <input id="photo" type="file" accept="image/*" style="display:none">
+      </div>
+      <div class="field">
+        <label for="name">اسم المنتج</label>
+        <input id="name" type="text" placeholder="مثال: فستان صيفي كتان" required>
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label for="price">السعر (ج.م)</label>
+          <input id="price" type="number" inputmode="numeric" min="0" step="1" placeholder="450" required>
+        </div>
+        <div class="field">
+          <label for="oldPrice">قبل الخصم (اختياري)</label>
+          <input id="oldPrice" type="number" inputmode="numeric" min="0" step="1" placeholder="600">
+        </div>
+      </div>
+      <div class="field">
+        <label for="cat">القسم</label>
+        <select id="cat">
+          <option value="women">حريمي</option>
+          <option value="youth">شبابي</option>
+          <option value="men">رجالي</option>
+          <option value="kids">أطفالي</option>
+          <option value="acc">إكسسوارات</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="sizes">المقاسات (اختياري، افصلي بفاصلة)</label>
+        <input id="sizes" type="text" placeholder="S, M, L, XL">
+      </div>
+      <div class="field">
+        <label for="desc">وصف قصير (اختياري)</label>
+        <textarea id="desc" placeholder="قطن 100% · مريح للصيف"></textarea>
+      </div>
+      <div class="field">
+        <label style="display:flex;align-items:center;gap:8px;font-size:14px;color:inherit">
+          <input id="available" type="checkbox" checked style="width:18px;height:18px">
+          متاح للبيع
+        </label>
+      </div>
+      <button class="btn btn-mint btn-block" id="saveBtn" type="submit">حفظ ونشر</button>
+      <button class="mini" type="button" id="resetBtn" style="margin-top:8px;width:100%">مسح الفورم</button>
+      <div class="status" id="status"></div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>المنتجات (<span id="count">0</span>)</h2>
+    <div class="alist" id="alist"></div>
+    <button class="mini" id="clearDemo" style="margin-top:10px" hidden>امسحي المنتجات التجريبية</button>
+    <div class="status" id="listStatus"></div>
+  </section>
+
+  <footer class="foot"><span>متجر MEZO · الأدمن</span><span><a href="index.html">المتجر</a></span></footer>
+</main>
+
+<script src="assets/admin.js"></script>
+</body>
+</html>
