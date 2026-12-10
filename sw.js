@@ -1,5 +1,5 @@
 /* متجر MEZO — service worker */
-const VERSION = '4b8f23ee5cfc';
+const VERSION = '2636b95afd0d';
 const CUR = 'mezo-' + VERSION;
 
 const SHELL = [
