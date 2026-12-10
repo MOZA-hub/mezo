@@ -17,7 +17,95 @@ let pending = null;      // { kind:'one', id } | { kind:'demo' }
 
 const token = () => localStorage.getItem(TOKEN_KEY) || '';
 
-/* رسالة حالة: ok تفضل، err تفضل، wait تفضل لحد ما تتغير */
+/* ================= تخزين مؤقت على الجهاز (IndexedDB) =================
+   عشان لو المتصفح عمل reload وانتِ بتختاري صورة (بيحصل جوه واتساب
+   وفي الموبايلات اللي ذاكرتها قليلة) البيانات والصورة ما يضيعوش. */
+const DB_NAME = 'mezo-admin', STORE = 'kv';
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(STORE)) r.result.createObjectStore(STORE); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function kvSet(k, v) {
+  try {
+    const db = await idb();
+    return await new Promise((res, rej) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).put(v, k);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  } catch (e) { /* مفيش IndexedDB */ }
+}
+async function kvGet(k) {
+  try {
+    const db = await idb();
+    return await new Promise((res, rej) => {
+      const tx = db.transaction(STORE, 'readonly');
+      const rq = tx.objectStore(STORE).get(k);
+      rq.onsuccess = () => res(rq.result);
+      rq.onerror = () => rej(rq.error);
+    });
+  } catch (e) { return undefined; }
+}
+async function kvDel(k) {
+  try {
+    const db = await idb();
+    return await new Promise(res => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).delete(k);
+      tx.oncomplete = () => res();
+    });
+  } catch (e) {}
+}
+
+/* ================= حالة الفورم ================= */
+const FORM_FIELDS = ['pid', 'name', 'price', 'oldPrice', 'cat', 'sizes', 'desc'];
+let saveTimer = null;
+function saveFormSoon() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const o = {};
+    FORM_FIELDS.forEach(f => { const el = $(f); if (el) o[f] = el.value; });
+    o.available = $('available') ? $('available').checked : true;
+    kvSet('form', o);
+  }, 300);
+}
+async function restoreForm() {
+  const o = await kvGet('form');
+  if (!o) return false;
+  let any = false;
+  FORM_FIELDS.forEach(f => { const el = $(f); if (el && o[f]) { el.value = o[f]; any = true; } });
+  if (typeof o.available === 'boolean' && $('available')) $('available').checked = o.available;
+  if ($('pid') && $('pid').value) $('formTitle').textContent = 'تعديل منتج محفوظ';
+  return any;
+}
+async function restorePhoto() {
+  const saved = await kvGet('photo');
+  if (saved && saved.b64) {
+    photoB64 = saved.b64;
+    $('photoPrev').src = 'data:image/jpeg;base64,' + saved.b64;
+    setStatus('status', 'wait', 'الصورة اللي اخترتيها لسه محفوظة (' + (saved.kb || '?') + ' كيلوبايت). كمّلي بيانات المنتج واضغطي حفظ.');
+    return true;
+  }
+  const raw = await kvGet('photoRaw');
+  if (raw && raw.size) {
+    try {
+      setStatus('status', 'wait', 'بنجهّز الصورة اللي اخترتيها…');
+      await handlePhoto(raw, true);
+      return true;
+    } catch (e) {}
+  }
+  return false;
+}
+async function clearDraft() {
+  await kvDel('form'); await kvDel('photo'); await kvDel('photoRaw');
+}
+
+/* ================= رسائل ================= */
 function setStatus(el, kind, text) {
   const n = $(el);
   if (!n) return;
@@ -41,7 +129,7 @@ function friendly(e) {
   return 'مش عارف أكمل: ' + m;
 }
 
-/* ---------- جيت هاب ---------- */
+/* ================= جيت هاب ================= */
 async function api(path, opts = {}) {
   const res = await fetch(API + path, {
     ...opts,
@@ -73,7 +161,7 @@ async function putFile(path, contentBase64, message) {
   return api(`/repos/${GH.owner}/${GH.repo}/contents/${path}`, { method: 'PUT', body: JSON.stringify(body) });
 }
 
-/* ---------- الكتالوج ---------- */
+/* ================= الكتالوج ================= */
 async function loadCatalog() {
   try {
     const r = await fetch('catalog.json?t=' + Date.now(), { cache: 'no-store' });
@@ -123,42 +211,95 @@ function rowHTML(p) {
     </div>`;
 }
 
-/* ---------- الصور ---------- */
-function fileToBase64Chunks(buf) {
+/* ================= الصور ================= */
+const MAX_SIDE = 1000;
+const MAX_BYTES = 25 * 1024 * 1024;
+
+function toB64(buf) {
   let s = '';
   const chunk = 0x8000;
   for (let i = 0; i < buf.length; i += chunk) s += String.fromCharCode.apply(null, buf.subarray(i, i + chunk));
   return btoa(s);
 }
 
-function loadImage(file) {
-  return new Promise((res, rej) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => res({ img, url });
-    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('bad image')); };
-    img.src = url;
-  });
+async function encodeCanvas(cv) {
+  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.82));
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  return { b64: toB64(buf), kb: Math.round(buf.length / 1024) };
+}
+
+function fit(w0, h0) {
+  const sc = Math.min(1, MAX_SIDE / Math.max(w0, h0));
+  return { w: Math.max(1, Math.round(w0 * sc)), h: Math.max(1, Math.round(h0 * sc)) };
+}
+
+/* مسار ١: createImageBitmap مع تصغير أثناء الفك — أخف على الذاكرة */
+async function shrinkBitmap(file) {
+  if (typeof createImageBitmap !== 'function') throw new Error('no-bitmap');
+  const opt = { resizeWidth: MAX_SIDE * 1.2, resizeQuality: 'high' };
+  const bmp = await Promise.race([
+    createImageBitmap(file, opt),
+    new Promise((_, rej) => setTimeout(() => rej(new Error('bitmap-timeout')), 5000))
+  ]);
+  const { w, h } = fit(bmp.width, bmp.height);
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  cv.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  if (bmp.close) bmp.close();
+  return encodeCanvas(cv);
+}
+
+/* مسار ٢: صورة + canvas (للمتصفحات القديمة) */
+async function shrinkImg(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = () => rej(new Error('bad-image'));
+      im.src = url;
+    });
+    const { w, h } = fit(img.naturalWidth || img.width, img.naturalHeight || img.height);
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    cv.getContext('2d').drawImage(img, 0, 0, w, h);
+    return await encodeCanvas(cv);
+  } finally { URL.revokeObjectURL(url); }
 }
 
 async function shrink(file) {
-  const { img, url } = await loadImage(file);
-  const w0 = img.naturalWidth || img.width;
-  const h0 = img.naturalHeight || img.height;
-  const max = 1000;
-  const sc = Math.min(1, max / Math.max(w0, h0));
-  const w = Math.max(1, Math.round(w0 * sc));
-  const h = Math.max(1, Math.round(h0 * sc));
-  const cv = document.createElement('canvas');
-  cv.width = w; cv.height = h;
-  cv.getContext('2d').drawImage(img, 0, 0, w, h);
-  URL.revokeObjectURL(url);
-  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.82));
-  const buf = new Uint8Array(await blob.arrayBuffer());
-  return { b64: fileToBase64Chunks(buf), preview: URL.createObjectURL(blob), kb: Math.round(buf.length / 1024) };
+  if (!file) throw new Error('no-file');
+  if (file.size > MAX_BYTES) throw new Error('too-big');
+  if (file.size > 2.5 * 1024 * 1024) {
+    try { return await shrinkBitmap(file); } catch (e) { /* نكمل بالطريقة التانية */ }
+  }
+  return shrinkImg(file);
 }
 
-/* ---------- الاتصال ---------- */
+/* معالجة الصورة مع حفظها قبل أي حاجة، واسترجاعها لو الصفحة اتعملت reload */
+async function handlePhoto(file, silent) {
+  await kvSet('photoRaw', file);           // نحفظ الأصل الأول
+  if (!silent) setStatus('status', 'wait', 'بنجهّز الصورة…');
+  let out;
+  try {
+    out = await shrink(file);
+  } catch (e) {
+    if (String(e.message) === 'too-big') {
+      setStatus('status', 'err', 'الصورة كبيرة جدًا (أكبر من 25 ميجا). اختاري صورة أصغر.');
+    } else {
+      setStatus('status', 'err', 'مش عارف أقرا الصورة دي. جربي صورة تانية من الكاميرا أو المعرض.');
+    }
+    throw e;
+  }
+  photoB64 = out.b64;
+  $('photoPrev').src = 'data:image/jpeg;base64,' + out.b64;
+  await kvSet('photo', { b64: out.b64, kb: out.kb });
+  await kvDel('photoRaw');
+  setStatus('status', 'wait', 'الصورة جاهزة (' + out.kb + ' كيلوبايت). كمّلي البيانات واضغطي حفظ ونشر.');
+  return out;
+}
+
+/* ================= الاتصال ================= */
 async function checkConnection(silent) {
   if (!token()) { showConnected(false); return false; }
   try {
@@ -184,7 +325,7 @@ function showConnected(ok, line) {
   $('saveBtn').disabled = !ok || !canWrite;
 }
 
-/* ---------- نشر تغيير على الكتالوج ---------- */
+/* ================= نشر تغيير ================= */
 async function publishChange(mutate, message, statusEl, okText) {
   if (!token()) { setStatus(statusEl, 'err', 'اربطي التوكن الأول من فوق.'); return; }
   if (!canWrite) { setStatus(statusEl, 'err', 'التوكن مش فيه صلاحية تعديل.'); return; }
@@ -201,13 +342,13 @@ async function publishChange(mutate, message, statusEl, okText) {
     setStatus(statusEl, 'ok', okText + ' — المتجر هيتحدث خلال دقيقة.');
   } catch (e) {
     setStatus(statusEl, 'err', friendly(e));
-    await loadCatalog();   // نرجّع آخر حالة حقيقية من السيرفر
+    await loadCatalog();
   } finally {
     busy = false;
   }
 }
 
-/* ---------- الحفظ من الفورم ---------- */
+/* ================= حفظ المنتج ================= */
 async function saveProduct(ev) {
   ev.preventDefault();
   const name = $('name').value.trim();
@@ -253,8 +394,9 @@ async function saveProduct(ev) {
 
     await putFile('catalog.json', b64utf8(JSON.stringify(catalog, null, 1)), 'منتج: ' + name);
     localStorage.setItem(CAT_KEY, JSON.stringify(catalog));
+    await clearDraft();
     setStatus('status', 'ok', 'تم ✅ المنتج اتنشر. هيظهر في المتجر خلال دقيقة.');
-    resetForm();
+    resetForm(true);
     renderList();
   } catch (e) {
     setStatus('status', 'err', friendly(e));
@@ -265,16 +407,17 @@ async function saveProduct(ev) {
   }
 }
 
-function resetForm() {
+function resetForm(keepStatus) {
   $('pid').value = '';
   $('productForm').reset();
   $('available').checked = true;
   $('photoPrev').src = 'icons/placeholder.svg';
   photoB64 = null;
   $('formTitle').textContent = '2) منتج جديد';
+  if (!keepStatus) clearStatus('status');
 }
 
-/* ---------- الحذف ---------- */
+/* ================= الحذف ================= */
 function doDelete(id) {
   const p = catalog.products.find(x => x.id === id);
   if (!p) return;
@@ -311,11 +454,12 @@ function editProduct(id) {
   photoB64 = null;
   $('formTitle').textContent = 'تعديل: ' + p.name;
   pending = null;
+  saveFormSoon();
   renderList();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-/* ---------- الأدمن التاني ---------- */
+/* ================= الأدمن التاني ================= */
 async function loadTeam() {
   try {
     const raw = await api(`/repos/${GH.owner}/${GH.repo}/collaborators`);
@@ -357,9 +501,26 @@ async function addAdmin() {
   }
 }
 
-/* ---------- ربط الأحداث ---------- */
+/* ================= جوه واتساب / فيسبوك ================= */
+function inAppBrowser() {
+  const ua = navigator.userAgent || '';
+  return /\bwv\b|WhatsApp|FBAN|FBAV|Instagram|Line\/|Twitter/i.test(ua);
+}
+function showWebViewHint() {
+  const el = $('wvHint');
+  if (!el) return;
+  if (!inAppBrowser()) { el.hidden = true; return; }
+  el.hidden = false;
+  const a = $('openChrome');
+  if (a) {
+    a.href = 'intent://moza-hub.github.io/mezo/admin.html#Intent;scheme=https;package=com.android.chrome;end';
+  }
+}
+
+/* ================= ربط الأحداث ================= */
 document.addEventListener('DOMContentLoaded', async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  showWebViewHint();
 
   $('connectBtn').addEventListener('click', async () => {
     const t = $('token').value.trim();
@@ -381,16 +542,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('photo').addEventListener('change', async e => {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
-    try {
-      const out = await shrink(f);
-      photoB64 = out.b64;
-      $('photoPrev').src = out.preview;
-      setStatus('status', 'wait', 'الصورة اتظبطت (' + out.kb + ' كيلوبايت).');
-    } catch (err) { setStatus('status', 'err', 'مش عارف أقرا الصورة دي.'); }
+    try { await handlePhoto(f); } catch (err) { /* الرسالة ظهرت */ }
   });
 
+  $('productForm').addEventListener('input', saveFormSoon);
+  $('productForm').addEventListener('change', saveFormSoon);
   $('productForm').addEventListener('submit', saveProduct);
-  $('resetBtn').addEventListener('click', () => { resetForm(); clearStatus('status'); });
+  $('resetBtn').addEventListener('click', async () => { resetForm(); await clearDraft(); });
 
   $('alist').addEventListener('click', e => {
     const btn = e.target.closest('button[data-act]');
@@ -409,6 +567,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('clearDemoYes').addEventListener('click', () => doClearDemo());
 
   $('collabBtn').addEventListener('click', addAdmin);
+
+  /* استرجاع اللي كان مكتوب/متختار قبل أي reload */
+  const hadForm = await restoreForm();
+  const hadPhoto = await restorePhoto();
+  if (hadForm || hadPhoto) {
+    setStatus('status', 'wait', 'رجّعت اللي كنتي كاتباه' + (hadPhoto ? ' والصورة اللي اخترتيها' : '') + ' بعد ما الصفحة اتحملت. كمّلي واضغطي حفظ ونشر.');
+  }
 
   const ok = await checkConnection(true);
   showConnected(ok);

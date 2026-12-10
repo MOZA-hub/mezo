@@ -160,6 +160,9 @@ button{font-family:inherit}
 .arow .t{flex:1;min-width:0}
 .arow .t b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .arow .t small{color:var(--ink2);font-size:11.5px}
+.wvhint{background:#fff8e8;border:1px solid #f0dcae;border-radius:14px;padding:12px 14px;margin:14px 0;font-size:13px;color:#4a3f1e}
+.wvhint b{font-size:13.5px}
+.wvhint p{margin:6px 0 10px;color:#6b5b2e;font-size:12.5px}
 .btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .btnrow[hidden]{display:none}
 .mini{font-size:12px;border:1px solid var(--hair);background:#fff;border-radius:9px;padding:6px 10px;color:var(--ink2);cursor:pointer}
