@@ -1,25 +1,6 @@
 {
- "updated": "2026-12-10T14:00:00.000Z",
+ "updated": "2026-12-10T16:03:31.552Z",
  "products": [
-  {
-   "id": "demo-w1",
-   "name": "فستان صيفي كتان",
-   "price": 650,
-   "oldPrice": 820,
-   "cat": "women",
-   "sizes": [
-    "S",
-    "M",
-    "L",
-    "XL"
-   ],
-   "desc": "كتان طبيعي · طويل · مناسب للصيف",
-   "img": "img/demo-women.jpg",
-   "available": true,
-   "isNew": true,
-   "demo": true,
-   "createdAt": "2026-12-10T14:00:00.000Z"
-  },
   {
    "id": "demo-w2",
    "name": "بلوزة ساتان ميد",
