@@ -103,13 +103,14 @@ function paint(c) {
     document.title = p.name + ' · متجر MEZO';
     const sizes = (p.sizes || []).length ? `<div class="chips">${p.sizes.map(s => `<span>${esc(s)}</span>`).join('')}</div>` : '';
     host.innerHTML = `
-      <div class="pdp-img"><img src="${esc(p.img)}" alt="${esc(p.name)}"></div>
+      <div class="pdp-img"><img src="${esc(p.img || 'icons/placeholder.svg')}" alt="${esc(p.name)}"></div>
       <h1>${esc(p.name)}</h1>
       <p class="pdp-price">${money(p.price)}${p.oldPrice ? `<s>${money(p.oldPrice)}</s>` : ''}</p>
       <p class="pdp-meta">${esc(catName(p.cat))}${p.available === false ? ' · خلص من المخزن' : ''}</p>
       ${sizes}
       ${p.desc ? `<p class="pdp-desc">${esc(p.desc)}</p>` : ''}`;
-    const msg = `أطلب من متجر MEZO:\n${p.name}\nالسعر: ${money(p.price)}\nرابط المنتج: ${location.href.split('#')[0]}`;
+    const offer = p.oldPrice ? ` بدل ${money(p.oldPrice)}` : '';
+    const msg = `أطلب من متجر MEZO:\n${p.name}\nالسعر: ${money(p.price)}${offer}\nرابط المنتج: ${location.href.split('#')[0]}`;
     const wa = document.getElementById('orderBtn');
     wa.href = `https://wa.me/${CFG.wa}?text=${encodeURIComponent(msg)}`;
     if (p.available === false) { wa.textContent = 'اسأل عن التوفر'; }

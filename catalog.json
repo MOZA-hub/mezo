@@ -1,6 +1,18 @@
 {
- "updated": "2026-12-10T16:39:26.354Z",
+ "updated": "2026-12-11T19:09:24.980Z",
  "products": [
+  {
+   "id": "pmxhtn0rd",
+   "name": "سوار اية الكرسي العادي",
+   "price": 50,
+   "oldPrice": 70,
+   "cat": "acc",
+   "sizes": [],
+   "desc": "استانلس استيل 100 % لا يصدأ",
+   "available": true,
+   "createdAt": "2026-12-11T19:09:24.980Z",
+   "img": "icons/placeholder.svg"
+  },
   {
    "id": "pmxhs86fa",
    "name": "الموديل 😍بلوزة ليقه ابيض كم جيبر",
