@@ -102,17 +102,33 @@ function paint(c) {
     if (!p) { host.innerHTML = `<div class="empty" style="margin-top:18px">المنتج مش موجود. <a href="index.html" style="color:#0b7a4f">ارجع للمتجر</a></div>`; return; }
     document.title = p.name + ' · متجر MEZO';
     const sizes = (p.sizes || []).length ? `<div class="chips">${p.sizes.map(s => `<span>${esc(s)}</span>`).join('')}</div>` : '';
+    const colors = (Array.isArray(p.colors) ? p.colors : []).map(c => typeof c === 'string' ? { name: c } : c);
+    const colorPick = colors.length ? `<div class="chips colors" role="group" aria-label="اللون">${colors.map((c, i) => `<button type="button" class="chip${i ? '' : ' on'}" data-color="${i}">${esc(c.name)}</button>`).join('')}</div>` : '';
     host.innerHTML = `
       <div class="pdp-img"><img src="${esc(p.img || 'icons/placeholder.svg')}" alt="${esc(p.name)}"></div>
       <h1>${esc(p.name)}</h1>
       <p class="pdp-price">${money(p.price)}${p.oldPrice ? `<s>${money(p.oldPrice)}</s>` : ''}</p>
       <p class="pdp-meta">${esc(catName(p.cat))}${p.available === false ? ' · خلص من المخزن' : ''}</p>
       ${sizes}
+      ${colorPick}
       ${p.desc ? `<p class="pdp-desc">${esc(p.desc)}</p>` : ''}`;
-    const offer = p.oldPrice ? ` بدل ${money(p.oldPrice)}` : '';
-    const msg = `أطلب من متجر MEZO:\n${p.name}\nالسعر: ${money(p.price)}${offer}\nرابط المنتج: ${location.href.split('#')[0]}`;
     const wa = document.getElementById('orderBtn');
-    wa.href = `https://wa.me/${CFG.wa}?text=${encodeURIComponent(msg)}`;
+    const setOrder = c => {
+      const price = c && c.price != null ? c.price : p.price;
+      const old = c && c.oldPrice != null ? c.oldPrice : p.oldPrice;
+      const offer = old ? ` بدل ${money(old)}` : '';
+      const line = c ? `\nاللون: ${c.name}` : '';
+      const msg = `أطلب من متجر MEZO:\n${p.name}${line}\nالسعر: ${money(price)}${offer}\nرابط المنتج: ${location.href.split('#')[0]}`;
+      wa.href = `https://wa.me/${CFG.wa}?text=${encodeURIComponent(msg)}`;
+      const pr = host.querySelector('.pdp-price');
+      if (pr) pr.innerHTML = `${money(price)}${old ? `<s>${money(old)}</s>` : ''}`;
+    };
+    setOrder(colors[0]);
+    host.querySelectorAll('.chip[data-color]').forEach(b => b.addEventListener('click', () => {
+      host.querySelectorAll('.chip[data-color]').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      setOrder(colors[Number(b.dataset.color)]);
+    }));
     if (p.available === false) { wa.textContent = 'اسأل عن التوفر'; }
     const share = document.getElementById('shareBtn');
     if (navigator.share) {

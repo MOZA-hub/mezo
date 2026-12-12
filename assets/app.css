@@ -102,6 +102,9 @@ button{font-family:inherit}
 .pdp-desc{margin:14px 0 0;color:var(--ink2);font-size:14px;white-space:pre-wrap}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 0}
 .chips span{font-size:12px;border:1px solid var(--hair);background:#fff;border-radius:999px;padding:3px 11px}
+.chips.colors{margin-top:10px}
+.chips .chip{font-family:inherit;font-size:12.5px;border:1px solid var(--hair);background:#fff;border-radius:999px;padding:4px 12px;cursor:pointer;color:var(--ink2)}
+.chips .chip.on{border-color:var(--brand);color:var(--brand);font-weight:600}
 .orderbar{
   position:fixed;inset-inline:0;bottom:0;z-index:40;
   background:rgba(251,250,249,.94);border-top:1px solid var(--hair);

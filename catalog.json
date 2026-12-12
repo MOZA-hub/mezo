@@ -39,7 +39,12 @@
    "desc": "استانلس استيل 100 % لا يصدأ\nومتاح بالألوان الأسود والفضي والذهبي",
    "available": true,
    "createdAt": "2026-12-10T16:30:56.920Z",
-   "img": "img/pmxhrxbwx.jpg?v=1796920261249"
+   "img": "img/pmxhrxbwx.jpg?v=1796920261249",
+   "colors": [
+    "أسود",
+    "فضي",
+    "ذهبي"
+   ]
   },
   {
    "id": "pmxhrnjgq",
